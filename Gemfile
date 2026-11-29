@@ -18,4 +18,4 @@ gem 'rubocop-performance', '>1.26', require: false
 gem 'rubocop-rake', '~>0.7', require: false
 gem 'simplecov', '~>1.0', require: false
 gem 'simplecov-cobertura', '~>4.0', require: false
-gem 'webmock', '~>3.24', require: false
+gem 'webmock', '~>4.0', require: false
