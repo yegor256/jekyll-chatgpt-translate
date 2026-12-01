@@ -118,6 +118,34 @@ class GptTranslate::ChatGPTTest < Minitest::Test
     assert_equal(3, sent.length)
   end
 
+  def test_translates_heading
+    sent = []
+    client = Object.new
+    client.define_singleton_method(:chat) do |parameters:|
+      sent << parameters[:messages].first[:content]
+      { 'choices' => [{ 'message' => { 'content' => 'done!' } }] }
+    end
+    chat = GptTranslate::ChatGPT.new('fake-key', 'gpt-3.5-turbo', 'en', 'fr', client: client)
+    out = chat.translate("# How to configure the application\n\n## Getting started with plugins", min: 1)
+    assert_equal("# done!\n\n## done!", out)
+    assert_equal(2, sent.length)
+    assert_includes(sent[0], 'How to configure the application')
+    assert_includes(sent[1], 'Getting started with plugins')
+  end
+
+  def test_keeps_non_heading_hash_lines_untranslated
+    sent = []
+    client = Object.new
+    client.define_singleton_method(:chat) do |parameters:|
+      sent << parameters[:messages].first[:content]
+      { 'choices' => [{ 'message' => { 'content' => 'done!' } }] }
+    end
+    chat = GptTranslate::ChatGPT.new('fake-key', 'gpt-3.5-turbo', 'en', 'fr', client: client)
+    out = chat.translate("#hashtag\n\n####### Seven hashes", min: 1)
+    assert_equal("#hashtag\n\n####### Seven hashes", out)
+    assert_empty(sent)
+  end
+
   def test_with_json
     client = Object.new
     def client.chat(*)
