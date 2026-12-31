@@ -50,7 +50,7 @@ class GptTranslate::Generator < Jekyll::Generator
         config['targets'].each do |target|
           link = GptTranslate::Permalink.new(doc, target['permalink']).to_path
           lang = target['language']
-          raise 'Language must be defined for each target' if target.nil?
+          raise 'Language must be defined for each target' if lang.nil?
           only = target['only']
           if !only.nil? && page != only
             Jekyll.logger.debug("Not translating #{link.inspect}, b/c 'only' set to '#{only}'")

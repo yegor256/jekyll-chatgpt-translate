@@ -150,6 +150,28 @@ class GptTranslate::GeneratorTest < Minitest::Test
     end
   end
 
+  def test_fails_when_language_is_omitted_in_target
+    Dir.mktmpdir do |home|
+      post = File.join(home, '2023-01-01-hello.md')
+      File.write(post, "---\ntitle: Hello\n---\n\nHello, world!")
+      site = GptTranslate::FakeSite.new(
+        {
+          'chatgpt-translate' => {
+            'targets' => [
+              {
+                'permalink' => ':year-:month-:day-:slug-french.html'
+              }
+            ]
+          }
+        },
+        [post]
+      )
+      gen = GptTranslate::Generator.new
+      error = assert_raises(RuntimeError) { gen.generate(site) }
+      assert_equal('Language must be defined for each target', error.message)
+    end
+  end
+
   def test_only_filter_uses_post_layout
     Dir.mktmpdir do |home|
       post = File.join(home, '2023-01-01-hello.md')
