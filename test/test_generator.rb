@@ -203,4 +203,20 @@ class GptTranslate::GeneratorTest < Minitest::Test
       refute_path_exists(File.join(home, 'de', '2023-01-01-hello-de.md'))
     end
   end
+
+  def test_writes_generated_page_into_site_source
+    Dir.mktmpdir do |home|
+      src = File.join(home, 'site')
+      FileUtils.mkdir_p(src)
+      post = File.join(src, '2023-01-01-hello.md')
+      File.write(post, "---\ntitle: Hello\n---\n\nHello, world!")
+      targets = [{ 'language' => 'en', 'permalink' => '/copy.html' }]
+      config = { 'chatgpt-translate' => { 'no_download' => true, 'source' => 'en', 'targets' => targets } }
+      site = GptTranslate::FakeSite.new(config, [post])
+      site.define_singleton_method(:source) { src }
+      GptTranslate::Generator.new.generate(site)
+      assert_path_exists(File.join(src, '_chatgpt-translate', 'en', '2023-01-01-hello-en.md'))
+      assert_equal('/copy.html', site.pages.first.data['permalink'])
+    end
+  end
 end

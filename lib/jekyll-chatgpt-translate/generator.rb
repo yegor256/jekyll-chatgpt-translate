@@ -57,9 +57,10 @@ class GptTranslate::Generator < Jekyll::Generator
             next
           end
           path = File.join(home, lang, doc.basename.gsub(/\.md$/, "-#{lang}.md"))
-          FileUtils.mkdir_p(File.dirname(path))
+          output = File.expand_path(path, site.source)
+          FileUtils.mkdir_p(File.dirname(output))
           File.write(
-            path,
+            output,
             [
               '---',
               "layout: #{target['layout'] || layout}",
@@ -108,7 +109,7 @@ class GptTranslate::Generator < Jekyll::Generator
                 window_length: (config['window_length'] || '2048').to_i
               )
               File.write(
-                path,
+                output,
                 [
                   '',
                   foreign,
@@ -121,7 +122,7 @@ class GptTranslate::Generator < Jekyll::Generator
               site.static_files.delete_if { |f| f.is_a?(DownloadedFile) && f.link == link }
               added = true
               translated += 1
-              throw :"Translated via ChatGPT #{path} (#{File.size(path)} bytes)"
+              throw :"Translated via ChatGPT #{path} (#{File.size(output)} bytes)"
             end
           end
           next unless added

@@ -73,13 +73,17 @@ class GptTranslate::FakeSite
     ''
   end
 
+  def file_read_opts
+    {}
+  end
+
   def dest
     return '' if @docs.empty?
     File.dirname(@docs[0])
   end
 
-  def in_theme_dir(base, _foo = nil, _bar = nil)
-    base
+  def in_theme_dir(base, *paths)
+    paths.empty? ? base : File.join(base, *paths)
   end
 
   def in_dest_dir(*paths)
