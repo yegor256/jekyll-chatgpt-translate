@@ -28,7 +28,10 @@ class GptTranslate::Ping
   def download
     home = @site.config['url']
     return nil if home.nil?
-    uri = Iri.new(home).path(@path).to_s
+    base = @site.config['baseurl'].to_s.strip.gsub(%r{\A/+|/+\z}, '').squeeze('/')
+    target = @path.sub(%r{\A/+}, '/')
+    path = base.empty? ? target : "/#{base}#{target}"
+    uri = Iri.new(home).path(path).to_s
     html = nil
     begin
       response = Net::HTTP.get_response(URI(uri))
