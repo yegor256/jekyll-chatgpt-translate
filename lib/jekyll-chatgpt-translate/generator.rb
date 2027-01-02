@@ -7,6 +7,7 @@ require 'elapsed'
 require 'fileutils'
 require 'jekyll'
 require 'json'
+require 'pathname'
 require_relative 'chatgpt'
 require_relative 'permalink'
 require_relative 'ping'
@@ -21,6 +22,33 @@ class GptTranslate::Generator < Jekyll::Generator
   safe true
   priority :lowest
 
+  def self.exclude(site)
+    return unless site.respond_to?(:exclude)
+    config = site.config['chatgpt-translate']
+    return unless config.is_a?(Hash)
+    relative, resolved, = resolve_tmpdir(config['tmpdir'] || '_chatgpt-translate', site.source)
+    return if relative.nil? || relative == '.' || relative.start_with?('../')
+    excludes = Array(site.exclude)
+    if site.exclude.equal?(excludes) && !excludes.frozen?
+      excludes << relative unless excludes.include?(relative)
+      site.config['exclude'] = excludes unless site.config['exclude'].equal?(excludes)
+    else
+      site.exclude = excludes | [relative]
+      site.config['exclude'] = site.exclude
+    end
+    FileUtils.mkdir_p(resolved.to_s) if site.config['watch'] && !ARGV.include?('--offline') && !File.exist?(resolved)
+  end
+
+  def self.resolve_tmpdir(home, source)
+    return [nil, Pathname.new(home).cleanpath, home] if source.empty?
+    base = Pathname.new(File.expand_path(source))
+    resolved = Pathname.new(home).absolute? ? Pathname.new(home).cleanpath : base.join(home).cleanpath
+    relative = resolved.relative_path_from(base).to_s
+    [relative, resolved, relative]
+  rescue ArgumentError
+    [nil, resolved, home]
+  end
+
   # Main plugin action, called by Jekyll-core
   def generate(site)
     if ARGV.include?('--offline')
@@ -28,8 +56,10 @@ class GptTranslate::Generator < Jekyll::Generator
       return
     end
     Jekyll.logger.info("jekyll-chatgpt-translate #{GptTranslate::VERSION} starts (no --offline option)...")
+    self.class.exclude(site)
     config ||= site.config['chatgpt-translate'] || {}
     home = config['tmpdir'] || '_chatgpt-translate'
+    _, resolved, page_home = self.class.resolve_tmpdir(home, site.source)
     key = api_key(config)
     if key.nil?
       Jekyll.logger.info('jekyll-chatgpt-translate requires OPENAI_API_KEY environment variable')
@@ -56,8 +86,8 @@ class GptTranslate::Generator < Jekyll::Generator
             Jekyll.logger.debug("Not translating #{link.inspect}, b/c 'only' set to '#{only}'")
             next
           end
-          path = File.join(home, lang, doc.basename.gsub(/\.md$/, "-#{lang}.md"))
-          output = File.expand_path(path, site.source)
+          path = File.join(page_home, lang, doc.basename.gsub(/\.md$/, "-#{lang}.md"))
+          output = resolved.join(lang, File.basename(path)).to_s
           FileUtils.mkdir_p(File.dirname(output))
           File.write(
             output,
@@ -186,4 +216,8 @@ but .md pages will be generated")
     end
     key
   end
+end
+
+Jekyll::Hooks.register(:site, :after_init) do |site|
+  GptTranslate::Generator.exclude(site)
 end

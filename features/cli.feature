@@ -244,3 +244,37 @@ Feature: Simple site building
     And Exit code is zero
     And File "_site/2023/01/01/hello.html" exists
     And File "_site/2023/01/01/hello-en.html" doesn't exist
+
+  Scenario: Build from a subdirectory source
+    Given I have a "site/_config.yml" file with content:
+    """
+    strict_front_matter: true
+    markdown: kramdown
+    plugins:
+      - jekyll-chatgpt-translate
+    chatgpt-translate:
+      api_key: unused
+      no_download: true
+      source: en
+      layout: default
+      targets:
+        -
+          language: en
+          permalink: /copy.html
+    """
+    And I have a "site/_layouts/default.html" file with content:
+    """
+    {{ content }}
+    """
+    And I have a "site/_posts/2024-01-01-hello.md" file with content:
+    """
+    ---
+    title: Hello
+    ---
+    Hello, world!
+    """
+    Then I build Jekyll site with "--source site"
+    And Exit code is zero
+    And File "site/_chatgpt-translate/en/2024-01-01-hello-en.md" exists
+    And File "_site/copy.html" exists
+    And File "_site/copy.html" contains "Hello, world!"
