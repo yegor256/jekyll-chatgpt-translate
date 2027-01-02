@@ -28,6 +28,11 @@ When('I build Jekyll site') do
   @exitstatus = $CHILD_STATUS.exitstatus
 end
 
+When('I build Jekyll site with {string}') do |args|
+  @stdout = `jekyll build #{args}`
+  @exitstatus = $CHILD_STATUS.exitstatus
+end
+
 Then('Stdout contains {string}') do |string|
   raise "STDOUT doesn't contain '#{string}':\n#{@stdout}" unless @stdout.include?(string)
 end

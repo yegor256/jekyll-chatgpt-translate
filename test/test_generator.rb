@@ -3,6 +3,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2023-2026 Yegor Bugayenko
 # SPDX-License-Identifier: MIT
 
+require 'English'
+require 'fileutils'
+require 'jekyll/watcher'
 require 'tmpdir'
 require 'webmock/minitest'
 require_relative 'test__helper'
@@ -202,5 +205,151 @@ class GptTranslate::GeneratorTest < Minitest::Test
       assert_path_exists(File.join(home, 'fr', '2023-01-01-hello-fr.md'))
       refute_path_exists(File.join(home, 'de', '2023-01-01-hello-de.md'))
     end
+  end
+
+  def test_writes_generated_page_into_site_source
+    Dir.mktmpdir do |home|
+      yaml = <<~YAML
+        strict_front_matter: true
+        plugins: [jekyll-chatgpt-translate]
+        chatgpt-translate:
+          api_key: unused
+          no_download: true
+          source: en
+          targets: [{ language: en, permalink: /copy.html }]
+      YAML
+      src = GptTranslate::SourceBuildTest.build_site(home, yaml)
+      assert_path_exists(File.join(src, '_chatgpt-translate', 'en', '2024-01-01-hello-en.md'))
+      assert_includes(File.read(File.join(home, '_site', 'copy.html')), 'Hello, world!')
+    end
+  end
+end
+
+# Subdirectory source build, exclusion, and path-resolution tests.
+# Author:: Yegor Bugayenko (yegor256@gmail.com)
+# Copyright:: Copyright (c) 2023-2026 Yegor Bugayenko
+# License:: MIT
+class GptTranslate::SourceBuildTest < Minitest::Test
+  def test_custom_relative_tmpdir_does_not_revive_deleted_post
+    Dir.mktmpdir do |home|
+      src = build_site(home, <<~YAML)
+        strict_front_matter: true
+        plugins:
+          - jekyll-chatgpt-translate
+        chatgpt-translate:
+          tmpdir: translations
+          api_key: unused
+          no_download: true
+          source: en
+          targets:
+            - language: en
+              permalink: /copy.html
+      YAML
+      copy = File.join(home, '_site', 'copy.html')
+      assert_path_exists(copy)
+      assert_includes(File.read(copy), 'Hello, world!')
+      File.delete(File.join(src, '_posts', '2024-01-01-hello.md'))
+      opts = Jekyll.configuration('source' => src, 'destination' => File.join(home, '_site'), 'watch' => true)
+      site = Jekyll::Site.new(opts)
+      assert_includes(site.exclude, 'translations')
+      assert_includes(Jekyll::Watcher.send(:listen_ignore_paths, opts), %r{^translations/})
+      site.process
+      refute_path_exists(copy)
+    end
+  end
+
+  def test_excludes_default_tmpdir_from_watcher_before_build
+    Dir.mktmpdir do |home|
+      src = File.join(home, 'site')
+      FileUtils.mkdir_p(File.join(src, '_posts'))
+      File.write(File.join(src, '_config.yml'), <<~YAML)
+        plugins:
+          - jekyll-chatgpt-translate
+        chatgpt-translate:
+          api_key: unused
+          no_download: true
+          source: en
+          targets:
+            - language: en
+              permalink: /copy.html
+      YAML
+      Dir.chdir(home) do
+        opts = Jekyll.configuration('source' => 'site', 'destination' => File.join(home, '_site'), 'watch' => true)
+        site = Jekyll::Site.new(opts)
+        ignores = Jekyll::Watcher.send(:listen_ignore_paths, opts)
+        assert_includes(site.exclude, '_chatgpt-translate')
+        assert(ignores.any? { |pattern| pattern.match?('_chatgpt-translate/en/2024-01-01-hello-en.md') })
+        refute(ignores.any? { |pattern| pattern.match?('_posts/2024-01-01-hello.md') })
+      end
+    end
+  end
+
+  def test_keeps_leading_tilde_tmpdir_relative_to_site_source
+    Dir.mktmpdir do |home|
+      fake_home = File.join(home, 'fake_home')
+      FileUtils.mkdir_p(fake_home)
+      previous = Dir.home
+      ENV['HOME'] = fake_home
+      begin
+        src = build_site(home, <<~YAML)
+          strict_front_matter: true
+          plugins:
+            - jekyll-chatgpt-translate
+          chatgpt-translate:
+            tmpdir: "~/translations"
+            api_key: unused
+            no_download: true
+            source: en
+            targets:
+              - language: en
+                permalink: /copy.html
+        YAML
+        opts = Jekyll.configuration('source' => src, 'destination' => File.join(home, '_site'), 'watch' => true)
+        site = Jekyll::Site.new(opts)
+        assert_path_exists(File.join(src, '~', 'translations', 'en', '2024-01-01-hello-en.md'))
+        refute_path_exists(File.join(fake_home, 'translations'))
+        assert_includes(File.read(File.join(home, '_site', 'copy.html')), 'Hello, world!')
+        assert_includes(site.exclude, '~/translations')
+        assert_includes(Jekyll::Watcher.send(:listen_ignore_paths, opts), %r{^~/translations/})
+      ensure
+        ENV['HOME'] = previous
+      end
+    end
+  end
+
+  def test_does_not_exclude_source_root_or_outside_tmpdir
+    Dir.mktmpdir do |home|
+      src = File.join(home, 'site')
+      FileUtils.mkdir_p(src)
+      opts = Jekyll.configuration(
+        'source' => src,
+        'destination' => File.join(home, '_site'),
+        'chatgpt-translate' => { 'tmpdir' => '.' }
+      )
+      site = Jekyll::Site.new(opts)
+      refute_includes(site.exclude, '.')
+      refute_path_exists(File.join(src, '_chatgpt-translate'))
+    end
+  end
+
+  def self.build_site(home, config)
+    src = File.join(home, 'site')
+    FileUtils.mkdir_p([File.join(src, '_posts'), File.join(src, '_layouts')])
+    File.write(File.join(src, '_layouts', 'translated.html'), '{{ content }}')
+    File.write(File.join(src, '_posts', '2024-01-01-hello.md'), "---\ntitle: Hello\n---\n\nHello, world!")
+    File.write(File.join(src, '_config.yml'), config)
+    cwd = Dir.pwd
+    Dir.chdir(home)
+    opts = Jekyll.configuration('source' => 'site', 'destination' => File.join(home, '_site'))
+    Jekyll::Site.new(opts).process
+    src
+  ensure
+    Dir.chdir(cwd) if cwd
+  end
+
+  private
+
+  def build_site(home, config)
+    self.class.build_site(home, config)
   end
 end
